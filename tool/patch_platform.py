@@ -39,6 +39,12 @@ class MainActivity : FlutterActivity() {
                 }
             window.attributes = attrs
         }
+        // Edge-to-edge from the native side too, before Flutter's
+        // SystemChrome call, so cutout insets are reported from the
+        // first frame instead of arriving late (or never on XOS).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try { window.setDecorFitsSystemWindows(false) } catch (_: Exception) { }
+        }
         // Hold a multicast lock so UDP discovery packets are delivered
         // (CHANGE_WIFI_MULTICAST_STATE permission is declared).
         try {
@@ -388,6 +394,18 @@ if platform == 'android':
                 f.unlink()
                 print('moved', f.name, '-> com.mohamed.aura')
             old_dir.rmdir()
+
+    # Theme-level cutout mode as well as the runtime window attribute:
+    # some OEM skins only honour the theme item.
+    for styles in [app/'android/app/src/main/res/values/styles.xml',
+                   app/'android/app/src/main/res/values-night/styles.xml']:
+        if styles.exists():
+            sx = styles.read_text()
+            if 'windowLayoutInDisplayCutoutMode' not in sx:
+                sx = sx.replace('</style>',
+                    '        <item name="android:windowLayoutInDisplayCutoutMode">always</item>\n    </style>', 1)
+                styles.write_text(sx)
+                print('cutout mode added to', styles)
 
     # v1.0.2: native Live Updates + DisplayCutout channel in MainActivity.
     # Android 16+: promoted ongoing notification (POST_PROMOTED_NOTIFICATIONS

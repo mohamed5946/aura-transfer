@@ -11,7 +11,7 @@ import 'aura_log.dart';
 /// anonymously fetchable (never a private-repo URL). The first version is
 /// installed manually once; in-app updates work from the next release on.
 class AuraUpdater extends ChangeNotifier {
-  static const String currentVersion = '1.0.3';
+  static const String currentVersion = '1.0.4';
   static const String manifestUrl =
       'https://github.com/mohamed5946/aura-transfer/releases/latest/download/update.json';
 
@@ -52,19 +52,33 @@ class AuraUpdater extends ChangeNotifier {
   }
 
   /// [platform] is 'android' or 'windows' — picks the right asset URL.
+  ///
+  /// v1.0.4: the old 8 s connect timeout failed outright on Mohamed's
+  /// slow connection («HTTP connection timed out after 0:00:08,
+  /// host: github.com»). Connect timeout is now 25 s, the response
+  /// wait 40 s, and transient failures retry up to 3 attempts with
+  /// backoff before the failure state is shown.
   Future<bool> check({required String platform}) async {
     state = AuraUpdateState.checking;
     errorMessage = null;
     notifyListeners();
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
-    try {
-      final req = await client.getUrl(Uri.parse(manifestUrl));
-      req.headers.set('User-Agent', 'Aura/$currentVersion');
-      final res = await req.close().timeout(const Duration(seconds: 15));
-      final body = await utf8.decoder.bind(res).join();
-      if (res.statusCode != 200) {
-        throw HttpException('manifest HTTP ${res.statusCode}');
-      }
+    Object? lastError;
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 25);
+      try {
+        final req = await client
+            .getUrl(Uri.parse(manifestUrl))
+            .timeout(const Duration(seconds: 30));
+        req.headers.set('User-Agent', 'Aura/$currentVersion');
+        final res = await req.close().timeout(const Duration(seconds: 40));
+        final body = await utf8.decoder
+            .bind(res)
+            .join()
+            .timeout(const Duration(seconds: 40));
+        if (res.statusCode != 200) {
+          throw HttpException('manifest HTTP ${res.statusCode}');
+        }
       final data = jsonDecode(body) as Map<String, dynamic>;
       latestVersion = data['version'] as String?;
       releaseNotes = data['notes'] as String?;
@@ -77,17 +91,25 @@ class AuraUpdater extends ChangeNotifier {
           : AuraUpdateState.upToDate;
       AuraLog.instance.log(AuraLogCategory.update,
           'Update check: current=$currentVersion latest=$latestVersion');
-      notifyListeners();
-      return updateAvailable;
-    } catch (e) {
-      state = AuraUpdateState.failed;
-      errorMessage = '$e';
-      AuraLog.instance.error('Update check failed: $e');
-      notifyListeners();
-      return false;
-    } finally {
-      client.close();
+        notifyListeners();
+        return updateAvailable;
+      } catch (e) {
+        lastError = e;
+        AuraLog.instance.error(
+            'Update check attempt $attempt/3 failed: $e');
+        if (attempt < 3) {
+          await Future<void>.delayed(Duration(seconds: attempt * 2));
+        }
+      } finally {
+        client.close();
+      }
     }
+    state = AuraUpdateState.failed;
+    errorMessage =
+        'Could not reach the update server after 3 tries. Check your internet connection and try again.\n$lastError';
+    AuraLog.instance.error('Update check failed after retries: $lastError');
+    notifyListeners();
+    return false;
   }
 
   /// Downloads the update with resume: bytes land in `<file>.aura-part`
@@ -108,7 +130,7 @@ class AuraUpdater extends ChangeNotifier {
     downloadEtaSeconds = 0;
     notifyListeners();
     final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 10);
+      ..connectionTimeout = const Duration(seconds: 30);
     IOSink? sink;
     try {
       Directory? base;
@@ -124,13 +146,27 @@ class AuraUpdater extends ChangeNotifier {
       var existing = await part.exists() ? await part.length() : 0;
 
       HttpClientResponse res;
+      var startAttempt = 0;
       while (true) {
-        final req = await client.getUrl(Uri.parse(url));
-        req.headers.set('User-Agent', 'Aura/$currentVersion');
-        if (existing > 0) {
-          req.headers.set(HttpHeaders.rangeHeader, 'bytes=$existing-');
+        startAttempt++;
+        try {
+          final req = await client
+              .getUrl(Uri.parse(url))
+              .timeout(const Duration(seconds: 40));
+          req.headers.set('User-Agent', 'Aura/$currentVersion');
+          if (existing > 0) {
+            req.headers.set(HttpHeaders.rangeHeader, 'bytes=$existing-');
+          }
+          res = await req.close().timeout(const Duration(seconds: 60));
+        } catch (e) {
+          // Slow network: retry starting the download (resume file is
+          // kept) instead of failing on the first timeout.
+          AuraLog.instance.error(
+              'Update download start attempt $startAttempt/3 failed: $e');
+          if (startAttempt >= 3) rethrow;
+          await Future<void>.delayed(Duration(seconds: startAttempt * 2));
+          continue;
         }
-        res = await req.close().timeout(const Duration(seconds: 30));
         if (res.statusCode == 416 && existing > 0) {
           // Range not satisfiable: stale part file, start clean once.
           await res.drain<void>();

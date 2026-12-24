@@ -101,12 +101,25 @@ jobs:
       - name: Zip Windows build
         shell: pwsh
         run: |
-          Compress-Archive -Path apps/aura_windows/build/windows/x64/runner/Release/* -DestinationPath Aura-Windows-1.0.3.zip
-          Get-Item Aura-Windows-1.0.3.zip | Select-Object Name, Length
+          Compress-Archive -Path apps/aura_windows/build/windows/x64/runner/Release/* -DestinationPath Aura-Windows-1.0.4.zip
+          Get-Item Aura-Windows-1.0.4.zip | Select-Object Name, Length
+      - name: Build Windows EXE installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          if (-not (Test-Path $iscc)) { throw "Inno Setup ISCC.exe not found" }
+          $src = (Resolve-Path "apps/aura_windows/build/windows/x64/runner/Release").Path
+          & $iscc "/DMyAppVersion=1.0.4" "/DSourceDir=$src" installer/aura.iss
+          Get-Item dist-installer/Aura-Setup-1.0.4.exe | Select-Object Name, Length
       - uses: actions/upload-artifact@v4
         with:
-          name: aura-windows-zip
-          path: Aura-Windows-1.0.3.zip
+          name: aura-windows
+          path: |
+            Aura-Windows-1.0.4.zip
+            dist-installer/Aura-Setup-1.0.4.exe
 
   release:
     needs: [android, windows]
@@ -125,7 +138,8 @@ jobs:
           ls -la dist
           gh release create "${GITHUB_REF_NAME}" \
             dist/aura-mobile.apk \
-            dist/Aura-Windows-1.0.3.zip \
+            dist/Aura-Setup-1.0.4.exe \
+            dist/Aura-Windows-1.0.4.zip \
             update.json \
             --title "Aura ${GITHUB_REF_NAME}" \
-            --notes "Aura phone-PC transfer. Android: install aura-mobile.apk. Windows: unzip Aura-Windows-1.0.3.zip and run aura_windows.exe. Pair by scanning the QR shown on Windows. This first version is installed manually once; in-app updates work from the next release onward."
+            --notes "Aura phone-PC transfer. Android: install aura-mobile.apk. Windows: run Aura-Setup-1.0.4.exe to install (ZIP also attached). Pair by scanning the QR shown on Windows. This first version is installed manually once; in-app updates work from the next release onward."

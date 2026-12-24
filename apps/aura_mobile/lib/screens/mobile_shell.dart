@@ -57,15 +57,25 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
     widget.network.addListener(_onNetworkChanged);
     // After the first frame, so the window is laid out into the cutout
     // area before we ask Android where the camera hole is.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _live.fetchCutout().then((c) {
-        if (mounted && c != null) setState(() => _cutout = c);
-      });
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _fetchCutout());
     widget.updater.addListener(_onUpdaterChanged);
   }
 
+  void _fetchCutout() {
+    _live.fetchCutout().then((c) {
+      if (mounted && c != null) setState(() => _cutout = c);
+    });
+  }
+
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Cutout insets can arrive late on some OEM skins; re-read on
+    // resume until we have the real camera position.
+    if (state == AppLifecycleState.resumed && _cutout == null) {
+      _fetchCutout();
+    }
+  }
+
   bool _updateAnnounced = false;
   void _onUpdaterChanged() {
     if (!_updateAnnounced && widget.updater.updateAvailable && mounted) {
@@ -115,6 +125,10 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
       MaterialPageRoute(builder: (_) => const _QrScanPage()),
     );
     if (scanned == null) return;
+    if (scanned == '__use_code__') {
+      await _pairByCode();
+      return;
+    }
     final ok = await widget.network.pairWithQr(scanned);
     _showIslandUpdate(ok ? 'Paired' : 'Pairing failed',
         ok ? 'Ready to transfer' : 'Try a new code',
@@ -996,24 +1010,156 @@ class _QrScanPage extends StatefulWidget {
   State<_QrScanPage> createState() => _QrScanPageState();
 }
 
+/// v1.0.4 QR scanner fix. Field failure on Mohamed's Infinix: black
+/// screen + "An unexpected error occurred." even with camera
+/// permission granted, on mobile_scanner 6.0.2 with no controller,
+/// no errorBuilder and no logging, so the real error was invisible.
+/// Now: mobile_scanner 7.x, explicit controller (QR only, back
+/// camera, autoStart off and started after the first frame), exact
+/// error logged to diagnostics, clear error state with Retry, and a
+/// 6-digit-code fallback button that always works.
 class _QrScanPageState extends State<_QrScanPage> {
   bool _done = false;
+  int _attempt = 0;
+  late MobileScannerController _controller;
+
+  MobileScannerController _newController() => MobileScannerController(
+        autoStart: false,
+        facing: CameraFacing.back,
+        formats: const [BarcodeFormat.qrCode],
+        detectionSpeed: DetectionSpeed.normal,
+      );
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = _newController();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _start());
+  }
+
+  Future<void> _start() async {
+    try {
+      await _controller.start();
+      AuraLog.instance
+          .log(AuraLogCategory.ui, 'QR scanner started (attempt $_attempt)');
+    } catch (e) {
+      AuraLog.instance.error('QR scanner start failed: $e');
+    }
+  }
+
+  Future<void> _retry() async {
+    setState(() => _attempt++);
+    try {
+      await _controller.stop();
+    } catch (_) {}
+    await _controller.dispose();
+    _controller = _newController();
+    if (mounted) setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) => _start());
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Scan Aura QR on Windows')),
-      body: MobileScanner(
-        onDetect: (capture) {
-          if (_done) return;
-          for (final barcode in capture.barcodes) {
-            final value = barcode.rawValue;
-            if (value != null && value.contains('"aura"')) {
-              _done = true;
-              Navigator.of(context).pop(value);
-              return;
-            }
-          }
-        },
+      body: Stack(
+        children: [
+          MobileScanner(
+            key: ValueKey(_attempt),
+            controller: _controller,
+            onDetect: (capture) {
+              if (_done) return;
+              for (final barcode in capture.barcodes) {
+                final value = barcode.rawValue;
+                if (value != null && value.contains('"aura"')) {
+                  _done = true;
+                  Navigator.of(context).pop(value);
+                  return;
+                }
+              }
+            },
+            onDetectError: (error, stackTrace) {
+              AuraLog.instance.error('QR detect error: $error');
+            },
+            errorBuilder: (context, error) {
+              AuraLog.instance.error(
+                  'QR scanner error: code=${error.errorCode} message=${error.errorDetails?.message} details=${error.errorDetails?.details}');
+              return ColoredBox(
+                color: const Color(0xFF070A12),
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.no_photography_rounded,
+                            color: Colors.white, size: 44),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'Camera could not start',
+                          style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Reason: ${error.errorCode.name}'
+                          '${error.errorDetails?.message != null ? ' — ${error.errorDetails!.message}' : ''}',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              color: Colors.white70, fontSize: 13),
+                        ),
+                        const SizedBox(height: 22),
+                        FilledButton.icon(
+                          onPressed: _retry,
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                          label: const Text('Try camera again'),
+                        ),
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: () =>
+                              Navigator.of(context).pop('__use_code__'),
+                          icon: const Icon(Icons.pin_rounded, size: 18),
+                          label: const Text('Use 6-digit code instead'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+            placeholderBuilder: (context) => const ColoredBox(
+              color: Color(0xFF070A12),
+              child: Center(
+                child: CircularProgressIndicator(color: Colors.white),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 20,
+            right: 20,
+            bottom: 28,
+            child: SafeArea(
+              child: OutlinedButton.icon(
+                onPressed: () => Navigator.of(context).pop('__use_code__'),
+                icon: const Icon(Icons.pin_rounded, size: 18),
+                label: const Text('Use 6-digit code instead'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Colors.white54),
+                  backgroundColor: Colors.black45,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

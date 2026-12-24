@@ -86,9 +86,14 @@ class _WindowsShellState extends State<WindowsShell> {
   }
 
   Future<void> _installUpdate(String path) async {
-    // Windows update ships as a zip: reveal it so Mohamed can extract and
-    // replace the app folder, then reopen Aura.
-    await Process.start('explorer.exe', ['/select,', path]);
+    // v1.0.4: Windows updates ship as a real EXE installer; launch it
+    // directly. (Old ZIP downloads are revealed in Explorer instead.)
+    if (path.toLowerCase().endsWith('.exe')) {
+      await Process.start(path, const [],
+          mode: ProcessStartMode.detached);
+    } else {
+      await Process.start('explorer.exe', ['/select,', path]);
+    }
   }
 
   void dispose() {

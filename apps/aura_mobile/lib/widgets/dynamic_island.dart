@@ -41,17 +41,26 @@ class AuraDynamicIsland extends StatelessWidget {
     // The island expands from the camera cutout's own size/position.
     final double width = switch (state) {
       IslandVisualState.hidden => cutout?.width ?? 0,
-      IslandVisualState.compact => 246,
-      IslandVisualState.expanded => 296,
+      IslandVisualState.compact => 280,
+      IslandVisualState.expanded => 320,
     };
     final double height = switch (state) {
       IslandVisualState.hidden => cutout?.height ?? 0,
-      IslandVisualState.compact => 34,
-      IslandVisualState.expanded => 84,
+      IslandVisualState.compact => 38,
+      IslandVisualState.expanded => 88,
     };
     final double centerX = cutout?.centerX ?? media.size.width / 2;
-    final double centerY =
-        cutout?.centerY ?? (media.padding.top > 12 ? media.padding.top - 10 + 17 : 25);
+    // v1.0.4: the old fallback put the island BELOW the camera
+    // (padding.top + 7), which is exactly the detached pill Mohamed
+    // photographed. A centre punch-hole sits vertically centred in
+    // the status bar, so when Android does not report the cutout the
+    // island centres on viewPadding.top / 2 and hugs the camera
+    // instead of hanging under it.
+    final double statusBar = media.viewPadding.top > 0
+        ? media.viewPadding.top
+        : media.padding.top;
+    final double centerY = cutout?.centerY ??
+        (statusBar > 12 ? statusBar / 2 : 20);
     // Safe clamps: num.clamp throws ArgumentError ("Invalid argument(s):
     // 8.0") when lower > upper, which happens on a zero/tiny first-frame
     // size. Guard every bound so the island can never throw while building.

@@ -7,11 +7,21 @@ class AuraCutout {
   final double centerY;
   final double width;
   final double height;
+  final double left;
+  final double top;
+  final double right;
+  final double bottom;
+  final String source;
   const AuraCutout({
     required this.centerX,
     required this.centerY,
     required this.width,
     required this.height,
+    this.left = 0,
+    this.top = 0,
+    this.right = 0,
+    this.bottom = 0,
+    this.source = 'ok',
   });
 }
 
@@ -59,9 +69,16 @@ class AuraLiveUpdates {
         centerY: (v('top') + v('bottom')) / 2,
         width: v('right') - v('left'),
         height: v('bottom') - v('top'),
+        left: v('left'),
+        top: v('top'),
+        right: v('right'),
+        bottom: v('bottom'),
+        source: '${data['reason'] ?? 'ok'}',
       );
+      // Exact geometry in the log so a field report proves whether
+      // the island is really anchored on the camera.
       AuraLog.instance.log(AuraLogCategory.ui,
-          'Display cutout at (${cutout.centerX.toStringAsFixed(1)}, ${cutout.centerY.toStringAsFixed(1)}) ${cutout.width.toStringAsFixed(1)}x${cutout.height.toStringAsFixed(1)}dp');
+          'Display cutout rect L${cutout.left.toStringAsFixed(1)} T${cutout.top.toStringAsFixed(1)} R${cutout.right.toStringAsFixed(1)} B${cutout.bottom.toStringAsFixed(1)}dp centre (${cutout.centerX.toStringAsFixed(1)}, ${cutout.centerY.toStringAsFixed(1)}) source=${cutout.source} density=$density');
       return cutout;
     } catch (e) {
       AuraLog.instance.error('Display cutout read failed: $e');
