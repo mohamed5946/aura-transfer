@@ -1,0 +1,129 @@
+name: Build Aura
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Analyze and test core
+        working-directory: packages/aura_core
+        run: |
+          flutter pub get
+          flutter analyze --no-fatal-infos
+          flutter test
+      - name: Analyze apps
+        run: |
+          cd apps/aura_windows && flutter pub get && flutter analyze --no-fatal-infos
+          cd ../aura_mobile && flutter pub get && flutter analyze --no-fatal-infos
+
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Generate Android scaffolding
+        working-directory: apps/aura_mobile
+        run: flutter create --platforms=android --org com.mohamed --project-name aura_mobile .
+      - name: Patch platform + icons
+        run: |
+          pip install --quiet pillow
+          python3 tool/patch_platform.py android apps/aura_mobile .
+          python3 tool/make_icons.py .
+      - name: Signing
+        working-directory: apps/aura_mobile/android
+        env:
+          KEYSTORE_B64: ${{ secrets.AURA_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.AURA_KEYSTORE_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > app/aura-release.keystore
+          cat > key.properties <<EOF2
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEYSTORE_PASSWORD
+          keyAlias=aura
+          storeFile=aura-release.keystore
+          EOF2
+      - name: Build APK
+        working-directory: apps/aura_mobile
+        run: |
+          flutter pub get
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk ../../aura-mobile.apk
+          ls -la ../../aura-mobile.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aura-mobile-apk
+          path: aura-mobile.apk
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Generate Windows scaffolding
+        working-directory: apps/aura_windows
+        run: flutter create --platforms=windows --org com.mohamed --project-name aura_windows .
+      - name: Patch platform + icons
+        shell: bash
+        run: |
+          pip install --quiet pillow
+          python tool/patch_platform.py windows apps/aura_windows .
+          python tool/make_icons.py .
+      - name: Build Windows release
+        working-directory: apps/aura_windows
+        shell: bash
+        run: |
+          flutter pub get
+          flutter build windows --release
+          ls -la build/windows/x64/runner/Release/
+      - name: Zip Windows build
+        shell: pwsh
+        run: |
+          Compress-Archive -Path apps/aura_windows/build/windows/x64/runner/Release/* -DestinationPath Aura-Windows-1.0.0.zip
+          Get-Item Aura-Windows-1.0.0.zip | Select-Object Name, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aura-windows-zip
+          path: Aura-Windows-1.0.0.zip
+
+  release:
+    needs: [android, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la dist
+          gh release create "${GITHUB_REF_NAME}" \
+            dist/aura-mobile.apk \
+            dist/Aura-Windows-1.0.0.zip \
+            update.json \
+            --title "Aura ${GITHUB_REF_NAME}" \
+            --notes "Aura phone-PC transfer. Android: install aura-mobile.apk. Windows: unzip Aura-Windows-1.0.0.zip and run aura_windows.exe. Pair by scanning the QR shown on Windows. This first version is installed manually once; in-app updates work from the next release onward."

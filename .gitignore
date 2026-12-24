@@ -1,0 +1,9 @@
+.dart_tool/
+build/
+*.iml
+key.properties
+*.keystore
+apps/*/android/
+apps/*/windows/
+apps/*/pubspec.lock
+packages/*/pubspec.lock

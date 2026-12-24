@@ -1,0 +1,25 @@
+name: aura_windows
+description: Aura — Windows file transfer with your Android phone over Wi-Fi.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  aura_core:
+    path: ../../packages/aura_core
+  file_picker: ^8.1.7
+  desktop_drop: ^0.5.0
+  window_manager: ^0.4.3
+  qr_flutter: ^4.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
