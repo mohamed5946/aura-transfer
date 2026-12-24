@@ -300,6 +300,17 @@ if platform == 'android':
             continue
         g = gradle.read_text()
         g = g.replace('com.mohamed.aura_mobile', 'com.mohamed.aura')
+        # arm64-v8a ONLY (Mohamed's standing rule): --target-platform only
+        # filters Flutter's own libs; plugin AARs (e.g. ML Kit barhopper)
+        # still ship armeabi-v7a/x86_64 .so files unless abiFilters strips
+        # them. This is what makes the APK/update actually small.
+        if 'abiFilters' not in g:
+            if gradle.suffix == '.kts':
+                g = g.replace('defaultConfig {',
+                    'defaultConfig {\n        ndk { abiFilters += listOf("arm64-v8a") }', 1)
+            else:
+                g = g.replace('defaultConfig {',
+                    "defaultConfig {\n        ndk { abiFilters 'arm64-v8a' }", 1)
         g = g.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 36')
         g = g.replace('compileSdkVersion flutter.compileSdkVersion', 'compileSdkVersion 36')
         if gradle.suffix == '.kts':
