@@ -36,10 +36,11 @@ if platform == 'android':
         g = g.replace('com.mohamed.aura_mobile', 'com.mohamed.aura')
         if gradle.suffix == '.kts':
             if 'key.properties' not in g:
+                g = 'import java.io.FileInputStream\nimport java.util.Properties\n\n' + g
                 g = g.replace('android {',
-                    'val keystoreProperties = java.util.Properties()\n'
+                    'val keystoreProperties = Properties()\n'
                     'val keystorePropertiesFile = rootProject.file("key.properties")\n'
-                    'if (keystorePropertiesFile.exists()) { keystoreProperties.load(java.io.FileInputStream(keystorePropertiesFile)) }\n\n'
+                    'if (keystorePropertiesFile.exists()) { keystoreProperties.load(FileInputStream(keystorePropertiesFile)) }\n\n'
                     'android {', 1)
                 g = g.replace('buildTypes {',
                     'signingConfigs {\n'
@@ -55,6 +56,7 @@ if platform == 'android':
                               'signingConfig = signingConfigs.getByName("release")')
         else:
             if 'key.properties' not in g:
+                g = 'import java.io.FileInputStream\nimport java.util.Properties\n\n' + g
                 g = g.replace('android {',
                     'def keystoreProperties = new Properties()\n'
                     'def keystorePropertiesFile = rootProject.file("key.properties")\n'
