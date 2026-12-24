@@ -34,6 +34,8 @@ if platform == 'android':
             continue
         g = gradle.read_text()
         g = g.replace('com.mohamed.aura_mobile', 'com.mohamed.aura')
+        g = g.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 36')
+        g = g.replace('compileSdkVersion flutter.compileSdkVersion', 'compileSdkVersion 36')
         if gradle.suffix == '.kts':
             if 'key.properties' not in g:
                 g = 'import java.io.FileInputStream\nimport java.util.Properties\n\n' + g
