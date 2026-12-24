@@ -11,7 +11,7 @@ dependencies:
     sdk: flutter
   aura_core:
     path: ../../packages/aura_core
-  file_picker: ^8.1.7
+  file_picker: ^10.0.0
   flutter_overlay_window: ^0.4.5
   permission_handler: ^11.3.1
   mobile_scanner: ^6.0.2
