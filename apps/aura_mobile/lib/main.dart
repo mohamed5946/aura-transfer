@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:aura_core/aura_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,21 +16,46 @@ void overlayMain() {
   ));
 }
 
-Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+void main() {
+  // Defensive startup (v1.0.1): nothing may crash before the first frame.
+  // Every error is captured into the diagnostics log instead of killing
+  // the app, and the network engine starts after the UI is on screen.
+  runZonedGuarded(() {
+    WidgetsFlutterBinding.ensureInitialized();
+    FlutterError.onError = (details) {
+      AuraLog.instance.error('Flutter error: ${details.exception}');
+      FlutterError.presentError(details);
+    };
 
-  final network = AuraNetworkService(
-    platform: 'android',
-    deviceName: 'Android Phone',
-  );
-  await network.start();
+    final network = AuraNetworkService(
+      platform: 'android',
+      deviceName: 'Android Phone',
+    );
+    final updater = AuraUpdater();
 
-  final updater = AuraUpdater();
-  // Automatic update check on launch (silent unless an update exists).
-  updater.check(platform: 'android');
+    runApp(AuraMobileApp(network: network, updater: updater));
 
-  runApp(AuraMobileApp(network: network, updater: updater));
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      } catch (e) {
+        AuraLog.instance.error('System UI mode failed: $e');
+      }
+      try {
+        await network.start();
+      } catch (e) {
+        AuraLog.instance.error('Network start failed: $e');
+      }
+      // Automatic update check on launch (silent unless an update exists).
+      try {
+        await updater.check(platform: 'android');
+      } catch (e) {
+        AuraLog.instance.error('Update check failed: $e');
+      }
+    });
+  }, (error, stack) {
+    AuraLog.instance.error('Uncaught startup error: $error');
+  });
 }
 
 class AuraMobileApp extends StatefulWidget {

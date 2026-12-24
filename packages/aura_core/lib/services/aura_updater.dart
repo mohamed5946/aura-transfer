@@ -11,7 +11,7 @@ import 'aura_log.dart';
 /// anonymously fetchable (never a private-repo URL). The first version is
 /// installed manually once; in-app updates work from the next release on.
 class AuraUpdater extends ChangeNotifier {
-  static const String currentVersion = '1.0.0';
+  static const String currentVersion = '1.0.1';
   static const String manifestUrl =
       'https://github.com/mohamed5946/aura-transfer/releases/latest/download/update.json';
 

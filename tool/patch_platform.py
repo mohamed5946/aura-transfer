@@ -78,6 +78,36 @@ if platform == 'android':
                               'signingConfig signingConfigs.release')
         gradle.write_text(g)
         print('patched', gradle)
+
+    # CRITICAL (v1.0.0 launch crash): flutter create generated MainActivity
+    # under com.mohamed.aura_mobile, but applicationId/namespace above were
+    # renamed to com.mohamed.aura, so the manifest's .MainActivity resolved
+    # to com.mohamed.aura.MainActivity — a class that did not exist — and R8
+    # shrank the real MainActivity away. The app died on open with
+    # ClassNotFoundException ("application has stopped"). Move the Kotlin/
+    # Java sources into the renamed package so manifest and class agree.
+    import shutil
+    for src_root in [app/'android/app/src/main/kotlin',
+                     app/'android/app/src/main/java']:
+        old_dir = src_root/'com/mohamed/aura_mobile'
+        new_dir = src_root/'com/mohamed/aura'
+        if old_dir.exists():
+            new_dir.mkdir(parents=True, exist_ok=True)
+            for f in old_dir.iterdir():
+                text = f.read_text()
+                text = text.replace('package com.mohamed.aura_mobile',
+                                    'package com.mohamed.aura')
+                (new_dir/f.name).write_text(text)
+                f.unlink()
+                print('moved', f.name, '-> com.mohamed.aura')
+            old_dir.rmdir()
+    # Belt and braces: never let R8 rename/remove the launcher activity.
+    proguard = app/'android/app/proguard-rules.pro'
+    keep = '-keep class com.mohamed.aura.MainActivity { *; }\n'
+    existing = proguard.read_text() if proguard.exists() else ''
+    if 'com.mohamed.aura.MainActivity' not in existing:
+        proguard.write_text(existing + keep)
+        print('proguard keep rule added')
     print('android manifest patched')
 
 if platform == 'windows':

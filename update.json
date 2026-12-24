@@ -1,6 +1,6 @@
 {
-  "version": "1.0.0",
-  "notes": "Aura 1.0.0 — first release. QR pairing, approval before receiving, resume, clipboard sync, diagnostics and in-app updates.",
-  "androidUrl": "https://github.com/mohamed5946/aura-transfer/releases/download/v1.0.0/aura-mobile.apk",
-  "windowsUrl": "https://github.com/mohamed5946/aura-transfer/releases/download/v1.0.0/Aura-Windows-1.0.0.zip"
+  "version": "1.0.1",
+  "notes": "Aura 1.0.1 — fixes the Android launch crash in 1.0.0 (MainActivity package mismatch). QR pairing, approval before receiving, resume, clipboard sync, diagnostics and in-app updates.",
+  "androidUrl": "https://github.com/mohamed5946/aura-transfer/releases/download/v1.0.1/aura-mobile.apk",
+  "windowsUrl": "https://github.com/mohamed5946/aura-transfer/releases/download/v1.0.1/Aura-Windows-1.0.1.zip"
 }
