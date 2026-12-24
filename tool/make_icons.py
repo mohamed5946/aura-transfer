@@ -1,5 +1,5 @@
-"""Generate Android mipmaps + Windows .ico from assets/icon.png (placeholder
-option 1 until Mohamed picks the final icon)."""
+"""Generate Android mipmaps from assets/icon.png (Mohamed's final icon pack)
+and install his windows/app_icon.ico."""
 import pathlib, sys
 from PIL import Image
 root = pathlib.Path(sys.argv[1])
@@ -13,5 +13,9 @@ for folder, size in sizes.items():
     src.resize((size,size), Image.LANCZOS).save(d/'ic_launcher.png')
 win = root/'apps/aura_windows/windows/runner/resources'
 win.mkdir(parents=True, exist_ok=True)
-src.save(win/'app_icon.ico', sizes=[(16,16),(32,32),(48,48),(64,64),(128,128),(256,256)])
+ico = root/'assets/app_icon.ico'
+if ico.exists():
+    import shutil; shutil.copyfile(ico, win/'app_icon.ico')
+else:
+    src.save(win/'app_icon.ico', sizes=[(16,16),(32,32),(48,48),(64,64),(128,128),(256,256)])
 print('icons generated')
