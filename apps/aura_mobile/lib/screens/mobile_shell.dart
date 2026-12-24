@@ -55,8 +55,12 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
     widget.network.onStatusBanner = _showIslandUpdate;
     widget.network.onIncomingRequest = _approveIncoming;
     widget.network.addListener(_onNetworkChanged);
-    _live.fetchCutout().then((c) {
-      if (mounted && c != null) setState(() => _cutout = c);
+    // After the first frame, so the window is laid out into the cutout
+    // area before we ask Android where the camera hole is.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _live.fetchCutout().then((c) {
+        if (mounted && c != null) setState(() => _cutout = c);
+      });
     });
     widget.updater.addListener(_onUpdaterChanged);
   }
@@ -821,7 +825,12 @@ class _QuickTile extends StatelessWidget {
   }
 }
 
-class _FloatingBottomDock extends StatelessWidget {
+/// Floating glass bottom dock with an iOS Liquid Glass style selection
+/// indicator: tap a tab, or press the indicator and drag it left/right —
+/// it follows the finger with a stretch/squash liquid feel and springs
+/// onto the nearest tab on release, switching to that tab. The dock keeps
+/// transparent corners: only the floating pill itself covers content.
+class _FloatingBottomDock extends StatefulWidget {
   final int selectedIndex;
   final ValueChanged<int> onSelect;
 
@@ -831,57 +840,147 @@ class _FloatingBottomDock extends StatelessWidget {
   });
 
   @override
+  State<_FloatingBottomDock> createState() => _FloatingBottomDockState();
+}
+
+class _FloatingBottomDockState extends State<_FloatingBottomDock> {
+  static const _icons = [
+    Icons.home_rounded,
+    Icons.swap_horiz_rounded,
+    Icons.devices_rounded,
+    Icons.settings_rounded,
+  ];
+
+  /// Fractional tab position while dragging (null = resting on selection).
+  double? _dragPos;
+
+  /// Horizontal finger velocity, for the liquid stretch.
+  double _dragVelocity = 0;
+
+  bool get _dragging => _dragPos != null;
+
+  void _onDragStart(DragStartDetails d, double slotW) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _dragPos = (d.localPosition.dx / slotW - 0.5)
+          .clamp(0.0, _icons.length - 1.0);
+      _dragVelocity = 0;
+    });
+  }
+
+  void _onDragUpdate(DragUpdateDetails d, double slotW) {
+    setState(() {
+      _dragPos = ((_dragPos ?? widget.selectedIndex.toDouble()) +
+              d.delta.dx / slotW)
+          .clamp(0.0, _icons.length - 1.0);
+      _dragVelocity = d.primaryVelocity ?? 0;
+    });
+  }
+
+  void _onDragEnd(DragEndDetails d) {
+    final target = (_dragPos ?? widget.selectedIndex.toDouble())
+        .round()
+        .clamp(0, _icons.length - 1);
+    setState(() {
+      _dragPos = null;
+      _dragVelocity = 0;
+    });
+    if (target != widget.selectedIndex) {
+      HapticFeedback.selectionClick();
+      widget.onSelect(target);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    const icons = [
-      Icons.home_rounded,
-      Icons.swap_horiz_rounded,
-      Icons.devices_rounded,
-      Icons.settings_rounded,
-    ];
     return GlassCard(
       padding: const EdgeInsets.all(6),
       borderRadius: 22,
       child: LayoutBuilder(
         builder: (context, c) {
-          final slotW = c.maxWidth / icons.length;
-          return SizedBox(
-            height: 46,
-            child: Stack(
-              children: [
-                AnimatedPositioned(
-                  duration: AuraMotion.medium,
-                  curve: AuraMotion.springPop,
-                  left: selectedIndex * slotW,
-                  top: 0,
-                  bottom: 0,
-                  width: slotW,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(16),
-                      color: AuraColors.cobalt.withValues(alpha: 0.14),
-                      border: Border.all(
-                          color: AuraColors.cyan.withValues(alpha: 0.30)),
+          final slotW = c.maxWidth / _icons.length;
+          final pos = _dragPos ?? widget.selectedIndex.toDouble();
+          // Liquid stretch: wider + flatter the faster it moves, settling
+          // back with the spring curve on release.
+          final stretch = _dragging
+              ? (1 + (_dragVelocity.abs() / 2600).clamp(0.0, 0.28))
+              : 1.0;
+          final indicatorW = slotW * stretch;
+          final indicatorLeft =
+              (pos * slotW + (slotW - indicatorW) / 2)
+                  .clamp(0.0, c.maxWidth - indicatorW);
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onHorizontalDragStart: (d) => _onDragStart(d, slotW),
+            onHorizontalDragUpdate: (d) => _onDragUpdate(d, slotW),
+            onHorizontalDragEnd: _onDragEnd,
+            onHorizontalDragCancel: () => setState(() {
+              _dragPos = null;
+              _dragVelocity = 0;
+            }),
+            child: SizedBox(
+              height: 46,
+              child: Stack(
+                children: [
+                  AnimatedPositioned(
+                    // While dragging the indicator tracks the finger with
+                    // almost no lag; on release it springs to the tab.
+                    duration: _dragging
+                        ? const Duration(milliseconds: 60)
+                        : AuraMotion.medium,
+                    curve: _dragging ? Curves.easeOut : AuraMotion.springPop,
+                    left: indicatorLeft,
+                    top: _dragging ? 3 : 0,
+                    bottom: _dragging ? 3 : 0,
+                    width: indicatorW,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        color: AuraColors.cobalt
+                            .withValues(alpha: _dragging ? 0.22 : 0.14),
+                        border: Border.all(
+                            color: AuraColors.cyan
+                                .withValues(alpha: _dragging ? 0.55 : 0.30)),
+                        boxShadow: _dragging
+                            ? [
+                                BoxShadow(
+                                  color: AuraColors.cyan
+                                      .withValues(alpha: 0.25),
+                                  blurRadius: 14,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ]
+                            : const [],
+                      ),
                     ),
                   ),
-                ),
-                Row(
-                  children: List.generate(icons.length, (i) {
-                    final active = i == selectedIndex;
-                    return Expanded(
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(16),
-                        onTap: () => onSelect(i),
-                        child: Center(
-                          child: Icon(
-                            icons[i],
-                            color: active ? AuraColors.cobalt : null,
+                  Row(
+                    children: List.generate(_icons.length, (i) {
+                      final active =
+                          _dragging ? pos.round() == i : widget.selectedIndex == i;
+                      return Expanded(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            widget.onSelect(i);
+                          },
+                          child: Center(
+                            child: AnimatedScale(
+                              duration: AuraMotion.fast,
+                              scale: active && _dragging ? 1.18 : 1.0,
+                              child: Icon(
+                                _icons[i],
+                                color: active ? AuraColors.cobalt : null,
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    );
-                  }),
-                ),
-              ],
+                      );
+                    }),
+                  ),
+                ],
+              ),
             ),
           );
         },

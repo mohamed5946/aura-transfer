@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../services/aura_live_updates.dart';
 import 'package:aura_core/aura_core.dart';
@@ -51,9 +52,14 @@ class AuraDynamicIsland extends StatelessWidget {
     final double centerX = cutout?.centerX ?? media.size.width / 2;
     final double centerY =
         cutout?.centerY ?? (media.padding.top > 12 ? media.padding.top - 10 + 17 : 25);
+    // Safe clamps: num.clamp throws ArgumentError ("Invalid argument(s):
+    // 8.0") when lower > upper, which happens on a zero/tiny first-frame
+    // size. Guard every bound so the island can never throw while building.
+    final double maxLeft = math.max(0.0, media.size.width - width - 8);
     final double left =
-        (centerX - width / 2).clamp(8.0, (media.size.width - width - 8).clamp(8.0, media.size.width));
-    final double top = (centerY - height / 2).clamp(4.0, media.size.height);
+        (centerX - width / 2).clamp(math.min(8.0, maxLeft), maxLeft);
+    final double top =
+        (centerY - height / 2).clamp(0.0, math.max(0.0, media.size.height));
 
     return AnimatedPositioned(
       duration: const Duration(milliseconds: 420),

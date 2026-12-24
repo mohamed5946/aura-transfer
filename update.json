@@ -1,6 +1,6 @@
 {
-  "version": "1.0.2",
-  "notes": "Aura 1.0.2 — Dynamic Island now expands from the real camera cutout with no fake dot, and transfer progress uses Android Live Updates (promoted ongoing notification on Android 16; standard progress notification on earlier versions).",
-  "androidUrl": "https://github.com/mohamed5946/aura-transfer/releases/download/v1.0.2/aura-mobile.apk",
-  "windowsUrl": "https://github.com/mohamed5946/aura-transfer/releases/download/v1.0.2/Aura-Windows-1.0.2.zip"
+  "version": "1.0.3",
+  "notes": "Aura 1.0.3 \u2014 much smaller arm64-only Android build (faster in-app updates with resume, speed and ETA), Dynamic Island now hugs the real camera cutout, draggable Liquid Glass bottom-nav indicator, and discovery/UI error fixes.",
+  "androidUrl": "https://github.com/mohamed5946/aura-transfer/releases/download/v1.0.3/aura-mobile.apk",
+  "windowsUrl": "https://github.com/mohamed5946/aura-transfer/releases/download/v1.0.3/Aura-Windows-1.0.3.zip"
 }

@@ -13,12 +13,48 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.wifi.WifiManager
 import android.os.Build
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var multicastLock: WifiManager.MulticastLock? = null
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Lay the window out into the camera cutout area so Android
+        // reports the DisplayCutout and the island can hug the camera.
+        // Without this, getCutout() returned "no display cutout" on a
+        // punch-hole phone and the island fell back to a pill below it.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val attrs = window.attributes
+            attrs.layoutInDisplayCutoutMode =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            window.attributes = attrs
+        }
+        // Hold a multicast lock so UDP discovery packets are delivered
+        // (CHANGE_WIFI_MULTICAST_STATE permission is declared).
+        try {
+            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            multicastLock = wifi.createMulticastLock("aura-discovery").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        } catch (_: Exception) { }
+    }
+
+    override fun onDestroy() {
+        try { multicastLock?.release() } catch (_: Exception) { }
+        super.onDestroy()
+    }
+
     companion object {
         private const val CHANNEL_NAME = "com.mohamed.aura/live_updates"
         private const val NOTIF_CHANNEL = "aura_transfers"
@@ -98,12 +134,39 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
             return mapOf("found" to false, "reason" to "sdk<28", "density" to density)
         }
-        val insets = window.decorView.rootWindowInsets
-            ?: return mapOf("found" to false, "reason" to "no window insets yet", "density" to density)
-        val cutout = insets.displayCutout
-            ?: return mapOf("found" to false, "reason" to "no display cutout", "density" to density)
+        // Source 1: window insets (needs layoutInDisplayCutoutMode, set in
+        // onCreate). Source 2: current window metrics (API 30+).
+        // Source 3: the display's own cutout, independent of window layout.
+        var cutout = window.decorView.rootWindowInsets?.displayCutout
+        if (cutout == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                cutout = windowManager.currentWindowMetrics.windowInsets.displayCutout
+            } catch (_: Exception) { }
+        }
+        if (cutout == null) {
+            try {
+                @Suppress("DEPRECATION")
+                cutout = windowManager.defaultDisplay?.cutout
+            } catch (_: Exception) { }
+        }
+        if (cutout == null) {
+            return mapOf("found" to false, "reason" to "no display cutout from insets/metrics/display", "density" to density)
+        }
         val rects = cutout.boundingRects
         if (rects.isEmpty()) {
+            // Fall back to safe insets: a top safe inset on a centre
+            // punch-hole phone approximates the camera position.
+            val top = cutout.safeInsetTop
+            if (top > 0) {
+                val cx = resources.displayMetrics.widthPixels / 2
+                val half = top / 2
+                return mapOf(
+                    "found" to true, "reason" to "safe-inset fallback",
+                    "density" to density,
+                    "left" to cx - half, "top" to 0,
+                    "right" to cx + half, "bottom" to top
+                )
+            }
             return mapOf("found" to false, "reason" to "cutout has no bounding rects", "density" to density)
         }
         // Topmost rect is the punch-hole camera on centre-cutout phones.

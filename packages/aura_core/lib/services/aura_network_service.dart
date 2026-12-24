@@ -356,6 +356,10 @@ class AuraNetworkService extends ChangeNotifier {
         } catch (_) {
           // Ignore non-Aura LAN traffic.
         }
+      }, onError: (Object e) {
+        // Async socket errors (e.g. broadcast send EPERM when only mobile
+        // data is up) must be logged, never uncaught startup errors.
+        _logDiscoveryError(e);
       });
       _beaconTimer =
           Timer.periodic(const Duration(seconds: 2), (_) => _broadcast());
@@ -372,6 +376,16 @@ class AuraNetworkService extends ChangeNotifier {
     }
   }
 
+  DateTime _lastDiscoveryErrorLog = DateTime.fromMillisecondsSinceEpoch(0);
+
+  void _logDiscoveryError(Object e) {
+    final now = DateTime.now();
+    if (now.difference(_lastDiscoveryErrorLog).inSeconds < 30) return;
+    _lastDiscoveryErrorLog = now;
+    AuraLog.instance.log(AuraLogCategory.network,
+        'Discovery broadcast not sent ($e). This is expected on mobile data only; connect to the same Wi-Fi as the PC for discovery. QR/code pairing still works by address.');
+  }
+
   void _broadcast() {
     if (_udpSocket == null) return;
     final payload = utf8.encode(jsonEncode({
@@ -381,10 +395,23 @@ class AuraNetworkService extends ChangeNotifier {
       'platform': platform,
       'port': transferPort,
     }));
-    try {
-      _udpSocket!
-          .send(payload, InternetAddress('255.255.255.255'), discoveryPort);
-    } catch (_) {}
+    // Limited broadcast plus the subnet broadcast of our own address:
+    // 255.255.255.255 alone is refused (EPERM) on some Android networks.
+    final targets = <String>{'255.255.255.255'};
+    final ip = localIp;
+    if (ip != null) {
+      final parts = ip.split('.');
+      if (parts.length == 4) {
+        targets.add('${parts[0]}.${parts[1]}.${parts[2]}.255');
+      }
+    }
+    for (final target in targets) {
+      try {
+        _udpSocket!.send(payload, InternetAddress(target), discoveryPort);
+      } catch (e) {
+        _logDiscoveryError(e);
+      }
+    }
   }
 
   // ---------- HTTP server ----------

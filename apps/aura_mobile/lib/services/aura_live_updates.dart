@@ -27,12 +27,28 @@ class AuraLiveUpdates {
 
   bool _promotionChecked = false;
 
+  /// Reads the real camera cutout. The first query can run before the
+  /// window is laid out into the cutout area (v1.0.2 log: "no display
+  /// cutout" on a punch-hole phone), so retry briefly before giving up.
   Future<AuraCutout?> fetchCutout() async {
+    Map<String, dynamic>? raw;
+    for (var attempt = 0; attempt < 6; attempt++) {
+      if (attempt > 0) {
+        await Future<void>.delayed(
+            Duration(milliseconds: 250 * attempt));
+      }
+      try {
+        raw = await _channel.invokeMapMethod<String, dynamic>('getCutout');
+      } catch (e) {
+        AuraLog.instance.error('Display cutout read failed: $e');
+        return null;
+      }
+      if (raw != null && raw['found'] == true) break;
+    }
     try {
-      final raw = await _channel.invokeMapMethod<String, dynamic>('getCutout');
       if (raw == null || raw['found'] != true) {
         AuraLog.instance.log(AuraLogCategory.ui,
-            'Display cutout not reported (${raw?['reason'] ?? 'no result'}); island uses top-centre pill');
+            'Display cutout not reported after retries (${raw?['reason'] ?? 'no result'}); island uses top-centre pill');
         return null;
       }
       final density = (raw['density'] as num?)?.toDouble() ?? 1.0;

@@ -108,7 +108,10 @@ class _UpdatesPageState extends State<UpdatesPage> {
                           value: u.downloadProgress, minHeight: 6),
                       const SizedBox(height: 8),
                       Text(
-                          'Downloading ${(u.downloadProgress * 100).round()}%'),
+                          'Downloading ${(u.downloadProgress * 100).round()}%'
+                          '${u.downloadTotalBytes > 0 ? ' • ${(u.downloadedBytes / (1024 * 1024)).toStringAsFixed(1)} / ${(u.downloadTotalBytes / (1024 * 1024)).toStringAsFixed(1)} MB' : ''}'
+                          '${u.downloadSpeedMBps > 0 ? ' • ${u.downloadSpeedMBps.toStringAsFixed(1)} MB/s' : ''}'
+                          '${u.downloadEtaSeconds > 0 ? ' • ${u.downloadEtaSeconds}s left' : ''}'),
                     ],
                     const SizedBox(height: 18),
                     Row(
@@ -123,7 +126,9 @@ class _UpdatesPageState extends State<UpdatesPage> {
                           label: const Text('Check for updates'),
                         ),
                         const SizedBox(width: 10),
-                        if (u.state == AuraUpdateState.available)
+                        if (u.state == AuraUpdateState.available ||
+                            (u.state == AuraUpdateState.failed &&
+                                u.updateAvailable))
                           FilledButton.icon(
                             onPressed: () => u.download(),
                             icon: const Icon(Icons.download_rounded, size: 18),
