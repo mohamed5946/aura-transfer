@@ -138,7 +138,7 @@ jobs:
           ls -la dist
           gh release create "${GITHUB_REF_NAME}" \
             dist/aura-mobile.apk \
-            dist/Aura-Setup-1.0.4.exe \
+            dist/dist-installer/Aura-Setup-1.0.4.exe \
             dist/Aura-Windows-1.0.4.zip \
             update.json \
             --title "Aura ${GITHUB_REF_NAME}" \
