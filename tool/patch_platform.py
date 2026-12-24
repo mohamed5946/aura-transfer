@@ -311,6 +311,16 @@ if platform == 'android':
             else:
                 g = g.replace('defaultConfig {',
                     "defaultConfig {\n        ndk { abiFilters 'arm64-v8a' }", 1)
+        # abiFilters alone did not strip plugin AAR libs in CI (APK stayed
+        # 34.4 MB with armeabi/x86_64 .so files), so also exclude them at
+        # packaging time. arm64-v8a only, per Mohamed's standing rule.
+        if 'jniLibs' not in g:
+            if gradle.suffix == '.kts':
+                g = g.replace('buildTypes {',
+                    'packaging { jniLibs { excludes += listOf("lib/armeabi-v7a/**", "lib/x86_64/**", "lib/x86/**") } }\n    buildTypes {', 1)
+            else:
+                g = g.replace('buildTypes {',
+                    "packagingOptions { exclude 'lib/armeabi-v7a/**'; exclude 'lib/x86_64/**'; exclude 'lib/x86/**' }\n    buildTypes {", 1)
         g = g.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 36')
         g = g.replace('compileSdkVersion flutter.compileSdkVersion', 'compileSdkVersion 36')
         if gradle.suffix == '.kts':
