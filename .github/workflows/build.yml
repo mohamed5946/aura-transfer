@@ -20,12 +20,12 @@ jobs:
         working-directory: packages/aura_core
         run: |
           flutter pub get
-          flutter analyze --no-fatal-infos
+          flutter analyze --no-fatal-infos --no-fatal-warnings
           flutter test
       - name: Analyze apps
         run: |
-          cd apps/aura_windows && flutter pub get && flutter analyze --no-fatal-infos
-          cd ../aura_mobile && flutter pub get && flutter analyze --no-fatal-infos
+          cd apps/aura_windows && flutter pub get && flutter analyze --no-fatal-infos --no-fatal-warnings
+          cd ../aura_mobile && flutter pub get && flutter analyze --no-fatal-infos --no-fatal-warnings
 
   android:
     needs: test

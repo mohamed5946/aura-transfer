@@ -188,7 +188,7 @@ class AuraNetworkService extends ChangeNotifier {
       final port = (data['port'] as num?)?.toInt() ?? transferPort;
       final key = data['key'] as String? ?? '';
       if (ip.isEmpty || key.isEmpty) return false;
-      return _sendPairRequest(ip, port, {'key': key});
+      return await _sendPairRequest(ip, port, {'key': key});
     } catch (e) {
       AuraLog.instance.error('QR pairing failed: $e');
       return false;
