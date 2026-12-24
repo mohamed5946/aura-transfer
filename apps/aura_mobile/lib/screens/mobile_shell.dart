@@ -873,7 +873,8 @@ class _FloatingBottomDockState extends State<_FloatingBottomDock> {
       _dragPos = ((_dragPos ?? widget.selectedIndex.toDouble()) +
               d.delta.dx / slotW)
           .clamp(0.0, _icons.length - 1.0);
-      _dragVelocity = d.primaryVelocity ?? 0;
+      // px/s estimate from per-frame delta (DragUpdateDetails has no velocity)
+      _dragVelocity = d.delta.dx * 60;
     });
   }
 

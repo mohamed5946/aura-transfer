@@ -51,8 +51,9 @@ class AuraLiveUpdates {
             'Display cutout not reported after retries (${raw?['reason'] ?? 'no result'}); island uses top-centre pill');
         return null;
       }
-      final density = (raw['density'] as num?)?.toDouble() ?? 1.0;
-      double v(String k) => ((raw[k] as num?)?.toDouble() ?? 0) / density;
+      final data = raw;
+      final density = (data['density'] as num?)?.toDouble() ?? 1.0;
+      double v(String k) => ((data[k] as num?)?.toDouble() ?? 0) / density;
       final cutout = AuraCutout(
         centerX: (v('left') + v('right')) / 2,
         centerY: (v('top') + v('bottom')) / 2,
