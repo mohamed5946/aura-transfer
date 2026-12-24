@@ -1,0 +1,112 @@
+import 'package:aura_core/aura_core.dart';
+import 'package:flutter/services.dart';
+
+/// Real camera-cutout geometry in logical pixels, when Android reports one.
+class AuraCutout {
+  final double centerX;
+  final double centerY;
+  final double width;
+  final double height;
+  const AuraCutout({
+    required this.centerX,
+    required this.centerY,
+    required this.width,
+    required this.height,
+  });
+}
+
+/// Android Live Updates (route 2): a promoted ongoing notification with
+/// ProgressStyle on Android 16+, falling back to a standard ongoing
+/// progress notification on earlier versions. Implemented natively in
+/// MainActivity (injected by tool/patch_platform.py) because Flutter has
+/// no promoted-notification API. Every failure is logged, never thrown:
+/// notifications must never break a transfer.
+class AuraLiveUpdates {
+  static const MethodChannel _channel =
+      MethodChannel('com.mohamed.aura/live_updates');
+
+  bool _promotionChecked = false;
+
+  Future<AuraCutout?> fetchCutout() async {
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>('getCutout');
+      if (raw == null || raw['found'] != true) {
+        AuraLog.instance.log(AuraLogCategory.ui,
+            'Display cutout not reported (${raw?['reason'] ?? 'no result'}); island uses top-centre pill');
+        return null;
+      }
+      final density = (raw['density'] as num?)?.toDouble() ?? 1.0;
+      double v(String k) => ((raw[k] as num?)?.toDouble() ?? 0) / density;
+      final cutout = AuraCutout(
+        centerX: (v('left') + v('right')) / 2,
+        centerY: (v('top') + v('bottom')) / 2,
+        width: v('right') - v('left'),
+        height: v('bottom') - v('top'),
+      );
+      AuraLog.instance.log(AuraLogCategory.ui,
+          'Display cutout at (${cutout.centerX.toStringAsFixed(1)}, ${cutout.centerY.toStringAsFixed(1)}) ${cutout.width.toStringAsFixed(1)}x${cutout.height.toStringAsFixed(1)}dp');
+      return cutout;
+    } catch (e) {
+      AuraLog.instance.error('Display cutout read failed: $e');
+      return null;
+    }
+  }
+
+  Future<void> _checkPromotionOnce() async {
+    if (_promotionChecked) return;
+    _promotionChecked = true;
+    try {
+      final raw =
+          await _channel.invokeMapMethod<String, dynamic>('canPostPromoted');
+      AuraLog.instance.log(AuraLogCategory.ui,
+          'Live Updates: sdk=${raw?['sdk']} canPostPromotedNotifications=${raw?['canPost']} (${raw?['reason']})');
+    } catch (e) {
+      AuraLog.instance.error('Live Updates promotion check failed: $e');
+    }
+  }
+
+  Future<void> showProgress({
+    required String fileName,
+    required bool incoming,
+    required int percent,
+    required String speedText,
+    required String peerName,
+  }) async {
+    await _checkPromotionOnce();
+    try {
+      await _channel.invokeMethod('showProgress', {
+        'title': incoming ? 'Receiving $fileName' : 'Sending $fileName',
+        'text': '$percent% • $speedText • ${incoming ? 'from' : 'to'} $peerName',
+        'percent': percent,
+        'shortText': '$percent%',
+        'incoming': incoming,
+      });
+    } catch (e) {
+      AuraLog.instance.error('Live Update progress failed: $e');
+    }
+  }
+
+  Future<void> finish({
+    required String fileName,
+    required bool success,
+    required String detail,
+  }) async {
+    try {
+      await _channel.invokeMethod('finish', {
+        'title': success ? 'Transfer complete' : 'Transfer stopped',
+        'text': '$fileName • $detail',
+        'success': success,
+      });
+    } catch (e) {
+      AuraLog.instance.error('Live Update finish failed: $e');
+    }
+  }
+
+  Future<void> cancel() async {
+    try {
+      await _channel.invokeMethod('cancel');
+    } catch (e) {
+      AuraLog.instance.error('Live Update cancel failed: $e');
+    }
+  }
+}

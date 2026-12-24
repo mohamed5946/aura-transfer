@@ -4,17 +4,6 @@ import 'package:aura_core/aura_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'screens/mobile_shell.dart';
-import 'widgets/dynamic_island.dart';
-
-/// Entry point for Level 2 System Overlay Dynamic Island (runs outside Aura).
-@pragma('vm:entry-point')
-void overlayMain() {
-  WidgetsFlutterBinding.ensureInitialized();
-  runApp(const MaterialApp(
-    debugShowCheckedModeBanner: false,
-    home: OverlayDynamicIslandWidget(),
-  ));
-}
 
 void main() {
   // Defensive startup (v1.0.1): nothing may crash before the first frame.

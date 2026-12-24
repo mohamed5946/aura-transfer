@@ -1,11 +1,15 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter_overlay_window/flutter_overlay_window.dart';
+import '../services/aura_live_updates.dart';
 import 'package:aura_core/aura_core.dart';
 
 enum IslandVisualState { hidden, compact, expanded }
 
-/// Level 1: In-App Dynamic Island positioned cleanly around the punch-hole cutout.
+/// In-App Dynamic Island anchored to the real camera cutout.
+///
+/// Android has no system Dynamic Island API for third-party apps, so the
+/// island is drawn by Aura but positioned on the exact DisplayCutout
+/// coordinates and expands from there. When hidden it draws NOTHING
+/// (no fake dot).
 class AuraDynamicIsland extends StatelessWidget {
   final IslandVisualState state;
   final String title;
@@ -14,6 +18,7 @@ class AuraDynamicIsland extends StatelessWidget {
   final double progress;
   final VoidCallback onTap;
   final VoidCallback? onOpenTransfers;
+  final AuraCutout? cutout;
 
   const AuraDynamicIsland({
     super.key,
@@ -24,27 +29,39 @@ class AuraDynamicIsland extends StatelessWidget {
     required this.progress,
     required this.onTap,
     this.onOpenTransfers,
+    this.cutout,
   });
 
   @override
   Widget build(BuildContext context) {
-    final topInset = MediaQuery.of(context).padding.top;
+    final media = MediaQuery.of(context);
+    final hidden = state == IslandVisualState.hidden;
+    // Hidden: zero-size and fully transparent — no fake dot, ever.
+    // The island expands from the camera cutout's own size/position.
     final double width = switch (state) {
-      IslandVisualState.hidden => 20,
+      IslandVisualState.hidden => cutout?.width ?? 0,
       IslandVisualState.compact => 246,
       IslandVisualState.expanded => 296,
     };
     final double height = switch (state) {
-      IslandVisualState.hidden => 20,
+      IslandVisualState.hidden => cutout?.height ?? 0,
       IslandVisualState.compact => 34,
       IslandVisualState.expanded => 84,
     };
+    final double centerX = cutout?.centerX ?? media.size.width / 2;
+    final double centerY =
+        cutout?.centerY ?? (media.padding.top > 12 ? media.padding.top - 10 + 17 : 25);
+    final double left =
+        (centerX - width / 2).clamp(8.0, (media.size.width - width - 8).clamp(8.0, media.size.width));
+    final double top = (centerY - height / 2).clamp(4.0, media.size.height);
 
-    return Positioned(
-      top: (topInset > 12 ? topInset - 10 : 8),
-      left: 0,
-      right: 0,
-      child: Center(
+    return AnimatedPositioned(
+      duration: const Duration(milliseconds: 420),
+      curve: AuraMotion.springPop,
+      top: top,
+      left: left,
+      child: IgnorePointer(
+        ignoring: hidden,
         child: GestureDetector(
           onTap: onTap,
           child: AnimatedContainer(
@@ -52,20 +69,20 @@ class AuraDynamicIsland extends StatelessWidget {
             curve: AuraMotion.springPop,
             width: width,
             height: height,
-            padding: state == IslandVisualState.hidden
+            padding: hidden
                 ? EdgeInsets.zero
                 : const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             decoration: BoxDecoration(
-              color: const Color(0xFF070A12),
+              color: hidden ? Colors.transparent : const Color(0xFF070A12),
               borderRadius: BorderRadius.circular(
                 state == IslandVisualState.expanded ? 26 : 999,
               ),
               border: Border.all(
                 color: AuraColors.cyan.withValues(
-                  alpha: state == IslandVisualState.hidden ? 0.0 : 0.30,
+                  alpha: hidden ? 0.0 : 0.30,
                 ),
               ),
-              boxShadow: state == IslandVisualState.hidden
+              boxShadow: hidden
                   ? const []
                   : [
                       BoxShadow(
@@ -77,8 +94,8 @@ class AuraDynamicIsland extends StatelessWidget {
             ),
             child: AnimatedOpacity(
               duration: const Duration(milliseconds: 180),
-              opacity: state == IslandVisualState.hidden ? 0.0 : 1.0,
-              child: state == IslandVisualState.hidden
+              opacity: hidden ? 0.0 : 1.0,
+              child: hidden
                   ? const SizedBox.shrink()
                   : Column(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -168,83 +185,3 @@ class AuraDynamicIsland extends StatelessWidget {
   }
 }
 
-/// Level 2: System-wide Overlay Pill that stays alive around the camera outside Aura.
-class OverlayDynamicIslandWidget extends StatefulWidget {
-  const OverlayDynamicIslandWidget({super.key});
-
-  @override
-  State<OverlayDynamicIslandWidget> createState() =>
-      _OverlayDynamicIslandWidgetState();
-}
-
-class _OverlayDynamicIslandWidgetState
-    extends State<OverlayDynamicIslandWidget> {
-  String _title = 'Aura Transfer';
-  String _metric = 'Active';
-  double _progress = 0.0;
-  StreamSubscription? _sub;
-
-  @override
-  void initState() {
-    super.initState();
-    _sub = FlutterOverlayWindow.overlayListener.listen((data) {
-      if (data is Map) {
-        setState(() {
-          _title = (data['title'] ?? _title).toString();
-          _metric = (data['metric'] ?? _metric).toString();
-          _progress = ((data['progress'] as num?)?.toDouble()) ?? _progress;
-        });
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _sub?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: Center(
-        child: Container(
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            color: const Color(0xFF070A12),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: AuraColors.cyan.withValues(alpha: 0.35)),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.radar_rounded, color: AuraColors.cyan, size: 15),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  _title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                _metric,
-                style: const TextStyle(
-                    color: AuraColors.cyan,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}

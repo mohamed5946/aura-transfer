@@ -99,12 +99,12 @@ jobs:
       - name: Zip Windows build
         shell: pwsh
         run: |
-          Compress-Archive -Path apps/aura_windows/build/windows/x64/runner/Release/* -DestinationPath Aura-Windows-1.0.1.zip
-          Get-Item Aura-Windows-1.0.1.zip | Select-Object Name, Length
+          Compress-Archive -Path apps/aura_windows/build/windows/x64/runner/Release/* -DestinationPath Aura-Windows-1.0.2.zip
+          Get-Item Aura-Windows-1.0.2.zip | Select-Object Name, Length
       - uses: actions/upload-artifact@v4
         with:
           name: aura-windows-zip
-          path: Aura-Windows-1.0.1.zip
+          path: Aura-Windows-1.0.2.zip
 
   release:
     needs: [android, windows]
@@ -123,7 +123,7 @@ jobs:
           ls -la dist
           gh release create "${GITHUB_REF_NAME}" \
             dist/aura-mobile.apk \
-            dist/Aura-Windows-1.0.1.zip \
+            dist/Aura-Windows-1.0.2.zip \
             update.json \
             --title "Aura ${GITHUB_REF_NAME}" \
-            --notes "Aura phone-PC transfer. Android: install aura-mobile.apk. Windows: unzip Aura-Windows-1.0.1.zip and run aura_windows.exe. Pair by scanning the QR shown on Windows. This first version is installed manually once; in-app updates work from the next release onward."
+            --notes "Aura phone-PC transfer. Android: install aura-mobile.apk. Windows: unzip Aura-Windows-1.0.2.zip and run aura_windows.exe. Pair by scanning the QR shown on Windows. This first version is installed manually once; in-app updates work from the next release onward."

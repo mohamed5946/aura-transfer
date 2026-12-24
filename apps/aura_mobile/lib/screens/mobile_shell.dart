@@ -3,11 +3,11 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'package:aura_core/aura_core.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:permission_handler/permission_handler.dart';
+import '../services/aura_live_updates.dart';
 import '../widgets/dynamic_island.dart';
 
 class MobileShell extends StatefulWidget {
@@ -31,7 +31,12 @@ class MobileShell extends StatefulWidget {
 class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
   int _tabIndex = 0;
   bool _islandInApp = true;
-  bool _islandOverlay = false;
+  bool _liveUpdates = true;
+  final AuraLiveUpdates _live = AuraLiveUpdates();
+  AuraCutout? _cutout;
+  String? _liveTransferId;
+  int _liveLastPercent = -1;
+  DateTime _liveLastSent = DateTime.fromMillisecondsSinceEpoch(0);
   bool _islandExpanded = false;
 
   String _islandTitle = '';
@@ -49,6 +54,10 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
     _nameCtrl = TextEditingController(text: widget.network.deviceName);
     widget.network.onStatusBanner = _showIslandUpdate;
     widget.network.onIncomingRequest = _approveIncoming;
+    widget.network.addListener(_onNetworkChanged);
+    _live.fetchCutout().then((c) {
+      if (mounted && c != null) setState(() => _cutout = c);
+    });
     widget.updater.addListener(_onUpdaterChanged);
   }
 
@@ -155,32 +164,12 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
   }
 
   void dispose() {
+    widget.network.removeListener(_onNetworkChanged);
     widget.updater.removeListener(_onUpdaterChanged);
     WidgetsBinding.instance.removeObserver(this);
     _islandTimer?.cancel();
     _nameCtrl.dispose();
     super.dispose();
-  }
-
-  /// Automatically show Level 2 System Overlay when user leaves Aura during an active transfer.
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) async {
-    if (!_islandOverlay) return;
-    if (state == AppLifecycleState.paused &&
-        widget.network.activeTransfers.isNotEmpty) {
-      if (await FlutterOverlayWindow.isPermissionGranted()) {
-        await FlutterOverlayWindow.showOverlay(
-          height: 110,
-          width: 680,
-          alignment: OverlayAlignment.topCenter,
-          enableDrag: false,
-        );
-      }
-    } else if (state == AppLifecycleState.resumed) {
-      if (await FlutterOverlayWindow.isActive()) {
-        await FlutterOverlayWindow.closeOverlay();
-      }
-    }
   }
 
   void _showIslandUpdate(String title, String metric,
@@ -193,14 +182,6 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
       _islandSuccess = isSuccess;
       if (progress != null) _islandProgress = progress;
     });
-
-    if (_islandOverlay) {
-      FlutterOverlayWindow.shareData({
-        'title': title,
-        'metric': metric,
-        'progress': progress ?? 1.0,
-      });
-    }
 
     if (widget.network.activeTransfers.isEmpty) {
       _islandTimer = Timer(const Duration(milliseconds: 2400), () {
@@ -229,19 +210,74 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _toggleLevel2Overlay(bool enabled) async {
+  Future<void> _toggleLiveUpdates(bool enabled) async {
     if (enabled) {
-      final granted = await FlutterOverlayWindow.isPermissionGranted();
-      if (!granted) {
-        await FlutterOverlayWindow.requestPermission();
+      final status = await Permission.notification.request();
+      if (!status.isGranted) {
+        _showIslandUpdate('Notifications off', 'Allow to see progress');
       }
+    } else {
+      await _live.cancel();
+      _liveTransferId = null;
     }
-    setState(() => _islandOverlay = enabled);
+    setState(() => _liveUpdates = enabled);
     _showIslandUpdate(
-      'System Overlay (L2)',
-      enabled ? 'Enabled' : 'Off',
+      'Live Updates',
+      enabled ? 'On' : 'Off',
       isSuccess: enabled,
     );
+  }
+
+  /// Route 2: transfer progress as a system Live Update notification
+  /// (promoted on Android 16+, standard ongoing progress before that),
+  /// so progress stays visible outside Aura without any overlay.
+  void _onNetworkChanged() {
+    if (!_liveUpdates) return;
+    final active = widget.network.activeTransfers;
+    if (active.isNotEmpty) {
+      final t = active.first;
+      final percent = (t.progress * 100).round();
+      final now = DateTime.now();
+      final sameTransfer = _liveTransferId == t.id;
+      if (sameTransfer &&
+          percent == _liveLastPercent &&
+          now.difference(_liveLastSent).inMilliseconds < 700) {
+        return;
+      }
+      if (!sameTransfer) {
+        Permission.notification.request();
+      }
+      _liveTransferId = t.id;
+      _liveLastPercent = percent;
+      _liveLastSent = now;
+      _live.showProgress(
+        fileName: t.fileName,
+        incoming: t.direction == TransferDirection.incoming,
+        percent: percent,
+        speedText: '${t.speedMBps.toStringAsFixed(0)} MB/s',
+        peerName: t.peerName,
+      );
+    } else if (_liveTransferId != null) {
+      _liveTransferId = null;
+      _liveLastPercent = -1;
+      final done = widget.network.history.isNotEmpty
+          ? widget.network.history.first
+          : null;
+      if (done != null) {
+        final ok = done.status == TransferStatus.completed;
+        _live.finish(
+          fileName: done.fileName,
+          success: ok,
+          detail: ok
+              ? 'Done \u2713 ${done.formattedSize}'
+              : (done.status == TransferStatus.rejected
+                  ? 'Rejected'
+                  : 'Failed \u2014 will resume'),
+        );
+      } else {
+        _live.cancel();
+      }
+    }
   }
 
   @override
@@ -368,6 +404,7 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
                     widget.network.pingPeer(peer);
                   }
                 },
+                cutout: _cutout,
                 onOpenTransfers: () {
                   setState(() {
                     _tabIndex = 1;
@@ -650,7 +687,7 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
         GlassCard(
           child: AuraToggleRow(
             title: 'In-App Dynamic Island (Level 1)',
-            subtitle: 'Expand notifications around camera cutout',
+            subtitle: 'Expand from the camera cutout, no fake dot',
             value: _islandInApp,
             onChanged: (v) => setState(() => _islandInApp = v),
           ),
@@ -658,10 +695,10 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
         const SizedBox(height: 10),
         GlassCard(
           child: AuraToggleRow(
-            title: 'System Overlay Island (Level 2)',
-            subtitle: 'Stay visible over other apps while transferring',
-            value: _islandOverlay,
-            onChanged: _toggleLevel2Overlay,
+            title: 'Live Updates',
+            subtitle: 'System shows transfer progress outside Aura',
+            value: _liveUpdates,
+            onChanged: _toggleLiveUpdates,
           ),
         ),
         const SizedBox(height: 10),
